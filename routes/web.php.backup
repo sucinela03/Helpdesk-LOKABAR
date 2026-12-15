@@ -1,0 +1,163 @@
+<?php
+
+use Illuminate\Support\Facades\Route;
+
+Route::view('/', 'welcome')->name('home');
+
+Route::middleware(['auth', 'verified'])->group(function () {
+
+    // =========================
+    // ADMIN - MANAJEMEN PENGGUNA
+    // =========================
+
+    Route::view('/admin/users', 'pages.admin.users.index')
+        ->middleware('role:admin')
+        ->name('admin.users.index');
+
+    Route::view('/admin/users/create', 'pages.admin.users.create')
+        ->middleware('role:admin')
+        ->name('admin.users.create');
+
+    Route::post('/admin/users', function (\Illuminate\Http\Request $request) {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'nip' => ['nullable', 'string', 'max:50'],
+            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'unit_id' => ['nullable', 'exists:units,id'],
+            'jabatan' => ['nullable', 'string', 'max:255'],
+            'no_hp' => ['nullable', 'string', 'max:30'],
+            'role_id' => [
+                'required',
+                \Illuminate\Validation\Rule::exists('roles', 'id')
+                    ->where(fn ($query) => $query->whereIn('slug', ['pegawai', 'petugas'])),
+            ],
+            'password' => ['required', 'string', 'min:8'],
+        ]);
+
+        $validated['is_active'] = true;
+
+        \App\Models\User::create($validated);
+
+        return redirect()
+            ->route('admin.users.index')
+            ->with('success', 'Pengguna berhasil ditambahkan.');
+    })
+        ->middleware('role:admin')
+        ->name('admin.users.store');
+
+    // EDIT PENGGUNA
+    Route::view('/admin/users/{user}/edit', 'pages.admin.users.edit')
+        ->middleware('role:admin')
+        ->name('admin.users.edit');
+
+    // AKTIF / NONAKTIF PENGGUNA
+    Route::patch('/admin/users/{user}/toggle-status', function (\App\Models\User $user) {
+        $user->update([
+            'is_active' => ! $user->is_active,
+        ]);
+
+        return redirect()
+            ->route('admin.users.index')
+            ->with(
+                'success',
+                $user->is_active
+                    ? 'Pengguna berhasil diaktifkan.'
+                    : 'Pengguna berhasil dinonaktifkan.'
+            );
+    })
+        ->middleware('role:admin')
+        ->name('admin.users.toggle-status');
+
+    // UPDATE PENGGUNA
+    Route::put('/admin/users/{user}', function (
+        \App\Models\User $user,
+        \Illuminate\Http\Request $request
+    ) {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'nip' => ['nullable', 'string', 'max:50'],
+            'email' => [
+                'required',
+                'email',
+                'max:255',
+                \Illuminate\Validation\Rule::unique('users', 'email')
+                    ->ignore($user->id),
+            ],
+            'unit_id' => ['nullable', 'exists:units,id'],
+            'jabatan' => ['nullable', 'string', 'max:255'],
+            'no_hp' => ['nullable', 'string', 'max:30'],
+            'role_id' => [
+                'required',
+                \Illuminate\Validation\Rule::exists('roles', 'id')
+                    ->where(fn ($query) => $query->whereIn('slug', ['pegawai', 'petugas'])),
+            ],
+            'password' => ['nullable', 'string', 'min:8'],
+        ]);
+
+        if (blank($validated['password'] ?? null)) {
+            unset($validated['password']);
+        }
+
+        $user->update($validated);
+
+        return redirect()
+            ->route('admin.users.index')
+            ->with('success', 'Data pengguna berhasil diperbarui.');
+    })
+        ->middleware('role:admin')
+        ->name('admin.users.update');
+
+
+    // =========================
+    // DASHBOARD
+    // =========================
+
+    Route::view('dashboard', 'dashboard')
+        ->middleware('role:admin,petugas,pegawai')
+        ->name('dashboard');
+
+
+    // =========================
+    // PROFILE
+    // =========================
+
+    Route::livewire('/profile', 'profile')
+    ->name('profile.edit');
+
+// =========================
+// NOTIFIKASI
+// =========================
+
+Route::get('/notifications', [
+    \App\Http\Controllers\NotificationController::class,
+    'index',
+])->name('notifications.index');
+
+Route::patch('/notifications/{notification}/read', [
+    \App\Http\Controllers\NotificationController::class,
+    'read',
+])->name('notifications.read');
+
+Route::patch('/notifications/read-all', [
+    \App\Http\Controllers\NotificationController::class,
+    'readAll',
+])->name('notifications.read-all');
+// =========================
+// TIKET
+// =========================
+
+Route::view('/tickets', 'pages.tickets.index')
+    ->name('tickets.index');
+
+Route::livewire('/tickets/create', 'tickets.create')
+    ->name('tickets.create');
+
+// RIWAYAT TIKET PEGAWAI
+Route::view('/tickets/history', 'pages.tickets.history')
+    ->middleware('role:pegawai')
+    ->name('tickets.history');
+
+// DETAIL TIKET
+Route::livewire('/tickets/{ticket}', 'tickets.show')
+    ->name('tickets.show');
+    });
